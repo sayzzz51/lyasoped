@@ -1,0 +1,62 @@
+from fastapi import APIRouter, HTTPException, Depends
+from schemas import UserCreate, UserRead
+from models import UsersORM 
+from pwdlib import PasswordHash
+from db import TDB
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
+from authx import AuthXConfig, AuthX, TokenPayload
+from dotenv import load_dotenv
+from typing import Annotated
+import os
+
+
+
+router = APIRouter( tags=["service"])
+
+
+load_dotenv()
+cfg = AuthXConfig(JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"), JWT_TOKEN_LOCATION=["headers"])
+auth = AuthX(config=cfg)
+
+password_hasher = PasswordHash.recommended()
+
+@router.get("/health", status_code=200)
+async def get_health():
+    return "Server is online"
+
+
+@router.post("/auth", status_code=201)
+async def post_user(db: TDB, data: UserCreate) -> UserRead:
+    new_user = UsersORM(login = data.login)
+    new_user.hash_password = password_hasher.hash(data.password)
+    try: 
+        db.add(new_user)
+        await db.commit()
+        await db.refresh(new_user)
+        return new_user
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Такой логин уже существует")
+
+
+@router.post("/auth/login")
+async def login(db: TDB, data: UserCreate) :
+    user = await db.scalars(select(UsersORM).where(UsersORM.login == data.login))
+    user = user.one_or_none()
+
+    if user is None or not password_hasher.verify(data.password, user.hash_password):
+        raise HTTPException(401, detail="Неверный логин или пароль")
+    
+    return auth.create_access_token(uid=str(user.id))
+
+
+@router.get("/me")
+async def who_is_me(db: TDB, payload: Annotated[TokenPayload, Depends(auth.access_token_required)]) -> UserRead:
+    user_id = int(payload.sub)
+    find_user = await db.scalars(select(UsersORM).where(UsersORM.id == user_id))
+    find_user = find_user.one_or_none()
+    if find_user is None:
+        raise HTTPException(status_code=401, detail="Пользователь не найден")
+    return find_user
+    
