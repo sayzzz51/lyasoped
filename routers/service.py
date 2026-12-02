@@ -1,25 +1,19 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Response
 from schemas import UserCreate, UserRead
 from models import UsersORM 
+from dependencies import CheckUser
 from pwdlib import PasswordHash
 from db import TDB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
-from authx import AuthXConfig, AuthX, TokenPayload
-from dotenv import load_dotenv
+from auth import cfg, auth, password_hasher
+from authx import TokenPayload
 from typing import Annotated
-import os
 
 
 
 router = APIRouter( tags=["service"])
 
-
-load_dotenv()
-cfg = AuthXConfig(JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"), JWT_TOKEN_LOCATION=["headers"])
-auth = AuthX(config=cfg)
-
-password_hasher = PasswordHash.recommended()
 
 @router.get("/health", status_code=200)
 async def get_health():
@@ -41,14 +35,14 @@ async def post_user(db: TDB, data: UserCreate) -> UserRead:
 
 
 @router.post("/auth/login")
-async def login(db: TDB, data: UserCreate) :
+async def login(db: TDB, data: UserCreate, response: Response) :
     user = await db.scalars(select(UsersORM).where(UsersORM.login == data.login))
     user = user.one_or_none()
 
     if user is None or not password_hasher.verify(data.password, user.hash_password):
         raise HTTPException(401, detail="Неверный логин или пароль")
-    
-    return auth.create_access_token(uid=str(user.id))
+    token = auth.create_access_token(uid=str(user.id))
+    return token
 
 
 @router.get("/me")
@@ -59,4 +53,9 @@ async def who_is_me(db: TDB, payload: Annotated[TokenPayload, Depends(auth.acces
     if find_user is None:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
     return find_user
-    
+
+
+@router.post("/logout")
+async def logout(response: Response, data: UserCreate) -> str:
+    auth.unset_cookies(response)
+    return "Вы вышли из аккаунта"    

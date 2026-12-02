@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path, Header
 from db import TDB, DB
 from typing import List, Dict, Annotated
 from schemas import Order, OrderPost, OrderUpdate, Status, transitions, OrderWIthProducts
@@ -13,6 +13,7 @@ import asyncio
 router = APIRouter(prefix="/orders", tags=["orders"])
 
 
+    
 @router.get("")
 async def get_orders(db: TDB, page: Pagination, filter: Filter, user: CheckUser) -> List[Order]:
     response = select(OrdersORM)
@@ -72,7 +73,8 @@ async def post_order(db: TDB, data: OrderPost, user: CheckUser) -> Order:
 
 
 @router.patch("/{order_id}/status")
-async def edit_order_by_id(db: TDB, order: CheckOrder, data: OrderUpdate, user: CheckEmployee) -> Order:
+async def edit_order_by_id(db: TDB, order: CheckOrder, data: OrderUpdate, 
+user: CheckEmployee) -> Order:
     if data.status != order.status and data.status == transitions.get(order.status):
         setattr(order, "status", data.status)
         await db.commit()

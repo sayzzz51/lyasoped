@@ -5,18 +5,9 @@ import asyncio
 from db import TDB
 from models import ProductsORM, OrdersORM, UsersORM
 from schemas import Status, UserRead
-from authx import TokenPayload, AuthXConfig, AuthX
-from pwdlib import PasswordHash
-import os 
-from dotenv import load_dotenv
+from auth import cfg, auth, password_hasher
 from sqlalchemy import select
-
-
-load_dotenv()
-cfg = AuthXConfig(JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"), JWT_TOKEN_LOCATION=["headers"])
-auth = AuthX(config=cfg)
-
-password_hasher = PasswordHash.recommended()
+from authx import TokenPayload
 
 class PaginationParams(BaseModel):
     limit: Annotated[int, Field(ge=5, le=100)] = 20
@@ -58,8 +49,8 @@ async def get_current_user(db: TDB, payload: Annotated[TokenPayload, Depends(aut
 CheckUser = Annotated[UsersORM, Depends(get_current_user)]
 
 async def check_user_role(db: TDB, user: CheckUser) -> UsersORM:
-    if user.role != "emloyee":
-        raise HTTPException(403)
+    if user.role != "employee":
+        raise HTTPException(403)    
     return user
 
 CheckEmployee = Annotated[UsersORM, Depends(check_user_role)]
